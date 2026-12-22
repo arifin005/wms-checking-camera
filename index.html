@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#173b60">
+<title>WMS CHECKING - Pemindai Barcode</title>
+<script src="https://unpkg.com/@zxing/library@0.20.0/umd/index.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#172536;font-family:Arial,sans-serif;padding:16px}.card{max-width:620px;margin:0 auto;background:white;border-radius:16px;padding:18px;box-shadow:0 4px 18px #17253618}h1{font-size:21px;margin:0 0 8px;color:#173b60}.muted{font-size:14px;color:#637184;line-height:1.5}video{width:100%;max-height:65vh;object-fit:cover;background:#111;border-radius:12px;margin-top:12px}#status{padding:12px;border-radius:9px;background:#edf4fb;color:#315574;font-size:14px;line-height:1.45;margin:12px 0;overflow-wrap:anywhere}button{width:100%;border:0;border-radius:9px;padding:14px;background:#2463a6;color:#fff;font-weight:700;font-size:16px;margin-top:8px}button.secondary{background:#e8eef5;color:#173b60}.hidden{display:none!important}</style>
+</head>
+<body>
+<div class="card">
+<h1>WMS CHECKING</h1>
+<div class="muted">Arahkan kamera belakang ke barcode SKU. Setelah barcode terbaca, hasil akan dikirim kembali ke WMS CHECKING.</div>
+<video id="video" autoplay muted playsinline></video>
+<div id="status">Memulai kamera...</div>
+<button id="restart" class="secondary" type="button">COBA LAGI</button>
+<button id="close" type="button">TUTUP PEMINDAI</button>
+</div>
+<script>
+const video=document.getElementById('video');
+const statusEl=document.getElementById('status');
+let stream=null,reader=null,busy=false,returnOrigin='';
+function stopCamera(){try{if(reader)reader.reset()}catch(e){}reader=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.pause();video.srcObject=null;}
+function closeScanner(){stopCamera();try{if(window.opener)window.close()}catch(e){}statusEl.textContent='Pemindai ditutup. Anda dapat kembali ke tab WMS CHECKING.';}
+async function startCamera(){
+ stopCamera();busy=false;statusEl.textContent='Meminta izin kamera...';
+ try{
+  if(!window.isSecureContext)throw new Error('Halaman pemindai harus dibuka melalui HTTPS.');
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('Browser tidak menyediakan akses kamera. Buka melalui Safari atau Chrome versi terbaru.');
+  if(!window.ZXing||!ZXing.BrowserMultiFormatReader)throw new Error('Library pemindai belum termuat. Periksa koneksi internet lalu tekan COBA LAGI.');
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});}
+  catch(first){stream=await navigator.mediaDevices.getUserMedia({audio:false,video:true});}
+  video.srcObject=stream;await video.play();
+  reader=new ZXing.BrowserMultiFormatReader(undefined,250);
+  statusEl.textContent='Kamera aktif. Arahkan barcode ke kamera.';
+  reader.decodeFromVideoElementContinuously(video,(result,err)=>{
+   if(!result||busy||!stream)return;
+   busy=true;const code=String(result.getText()||'').trim();
+   if(!code){busy=false;return;}
+   statusEl.textContent='Barcode terbaca: '+code+'. Mengirim ke WMS CHECKING...';
+   if(!window.opener){statusEl.textContent='Tab WMS CHECKING tidak terhubung. Tutup tab ini dan buka scan dari tombol di WMS CHECKING.';busy=false;return;}
+   try{window.opener.postMessage({type:'WMS_CAMERA_BARCODE',code:code},returnOrigin);stopCamera();setTimeout(()=>window.close(),350);}
+   catch(e){statusEl.textContent='Gagal mengirim hasil scan: '+(e.message||e);busy=false;}
+  });
+ }catch(e){
+  const msg=e&&e.name==='NotAllowedError'?'Browser menolak akses kamera pada halaman pemindai. Pastikan izin kamera untuk alamat GitHub Pages ini diizinkan.':e&&e.name==='NotFoundError'?'Kamera tidak ditemukan pada perangkat ini.':e&&e.name==='NotReadableError'?'Kamera sedang digunakan aplikasi lain. Tutup aplikasi kamera lain lalu coba lagi.':(e.message||String(e));
+  statusEl.textContent=msg;stopCamera();
+ }
+}
+document.getElementById('restart').addEventListener('click',startCamera);
+document.getElementById('close').addEventListener('click',closeScanner);
+window.addEventListener('beforeunload',stopCamera);
+const params=new URLSearchParams(location.search);returnOrigin=params.get('returnOrigin')||'';
+if(!returnOrigin||!/^https:\/\//i.test(returnOrigin)){statusEl.textContent='Alamat kembali ke WMS tidak valid. Tutup tab ini dan mulai scan dari aplikasi WMS CHECKING.';}
+else startCamera();
+</script>
+</body>
+</html>
